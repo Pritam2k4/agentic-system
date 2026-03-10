@@ -1,8 +1,8 @@
 import os
 from agents.deals import Opportunity
 from agents.agent import Agent
-from litellm import completion
 import requests
+from agents.llm_utils import logged_completion
 
 pushover_url = "https://api.pushover.net/1/messages.json"
 
@@ -34,7 +34,10 @@ class MessagingAgent(Agent):
             "message": text,
             "sound": "cashregister",
         }
-        requests.post(pushover_url, data=payload)
+        try:
+            requests.post(pushover_url, data=payload, timeout=10)
+        except Exception as e:
+            self.log(f"Messaging Agent push failed (continuing): {e}")
 
     def alert(self, opportunity: Opportunity):
         """
@@ -54,13 +57,18 @@ class MessagingAgent(Agent):
         user_prompt = "Please summarize this great deal in 2-3 sentences to be sent as an exciting push notification alerting the user about this deal.\n"
         user_prompt += f"Item Description: {description}\nOffered Price: {deal_price}\nEstimated true value: {estimated_true_value}"
         user_prompt += "\n\nRespond only with the 2-3 sentence message which will be used to alert & excite the user about this deal"
-        response = completion(
-            model=self.MODEL,
-            messages=[
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        return response.choices[0].message.content
+        try:
+            response = logged_completion(
+                model=self.MODEL,
+                messages=[{"role": "user", "content": user_prompt}],
+            )
+            return response.choices[0].message.content
+        except Exception as e:
+            self.log(f"Messaging Agent craft_message failed; using fallback: {e}")
+            return (
+                f"Deal Alert! Offered ${deal_price:.2f} vs est ${estimated_true_value:.2f}. "
+                f"{description[:120]}"
+            )
 
     def notify(self, description: str, deal_price: float, estimated_true_value: float, url: str):
         """

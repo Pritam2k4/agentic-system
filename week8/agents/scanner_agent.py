@@ -1,11 +1,13 @@
 from typing import Optional, List
-from openai import OpenAI
+import json
+import re
 from agents.deals import ScrapedDeal, DealSelection
 from agents.agent import Agent
+from agents.llm_utils import logged_completion
 
 
 class ScannerAgent(Agent):
-    MODEL = "gpt-5-mini"
+    MODEL = "gemini/gemini-1.5-flash"
 
     SYSTEM_PROMPT = """You identify and summarize the 5 most detailed deals from a list, by selecting deals that have the most detailed, high quality description and the most clear price.
     Respond strictly in JSON with no explanation, using this format. You should provide the price as a number derived from the description. If the price of a deal isn't clear, do not include that deal in your response.
@@ -29,11 +31,15 @@ class ScannerAgent(Agent):
 
     def __init__(self):
         """
-        Set up this instance by initializing OpenAI
+        Set up this instance by initializing the model route
         """
         self.log("Scanner Agent is initializing")
-        self.openai = OpenAI()
+        self.model = self.MODEL
         self.log("Scanner Agent is ready")
+
+    def _extract_json(self, text: str) -> str:
+        match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+        return match.group(0) if match else text
 
     def fetch_deals(self, memory) -> List[ScrapedDeal]:
         """
@@ -64,25 +70,30 @@ class ScannerAgent(Agent):
         :return: a selection of good deals, or None if there aren't any
         """
         scraped = self.fetch_deals(memory)
-        if scraped:
-            user_prompt = self.make_user_prompt(scraped)
-            self.log("Scanner Agent is calling OpenAI using Structured Outputs")
-            result = self.openai.chat.completions.parse(
-                model=self.MODEL,
+        if not scraped:
+            return None
+
+        user_prompt = self.make_user_prompt(scraped)
+        try:
+            self.log(f"Scanner Agent is calling {self.model} via LiteLLM")
+            response = logged_completion(
+                model=self.model,
                 messages=[
                     {"role": "system", "content": self.SYSTEM_PROMPT},
                     {"role": "user", "content": user_prompt},
                 ],
-                response_format=DealSelection,
-                reasoning_effort="minimal",
             )
-            result = result.choices[0].message.parsed
+            content = response.choices[0].message.content
+            data = json.loads(self._extract_json(content))
+            result = DealSelection(**data)
             result.deals = [deal for deal in result.deals if deal.price > 0]
             self.log(
-                f"Scanner Agent received {len(result.deals)} selected deals with price>0 from OpenAI"
+                f"Scanner Agent received {len(result.deals)} selected deals with price>0 from model"
             )
             return result
-        return None
+        except Exception as e:
+            self.log(f"Scanner Agent model call failed; returning test deals: {e}")
+            return self.test_scan(memory)
 
     def test_scan(self, memory: List[str] = []) -> Optional[DealSelection]:
         """

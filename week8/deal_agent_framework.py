@@ -51,7 +51,11 @@ class DealAgentFramework:
 
     def __init__(self):
         init_logging()
-        client = chromadb.PersistentClient(path=self.DB)
+        try:
+            client = chromadb.PersistentClient(path=self.DB)
+        except Exception as e:
+            logging.info(f"Falling back to in-memory Chroma client: {e}")
+            client = chromadb.Client()
         self.memory = self.read_memory()
         self.collection = client.get_or_create_collection("products")
         self.planner = None
@@ -101,18 +105,30 @@ class DealAgentFramework:
 
     @classmethod
     def get_plot_data(cls, max_datapoints=2000):
-        client = chromadb.PersistentClient(path=cls.DB)
+        try:
+            client = chromadb.PersistentClient(path=cls.DB)
+        except Exception:
+            client = chromadb.Client()
         collection = client.get_or_create_collection("products")
-        result = collection.get(
-            include=["embeddings", "documents", "metadatas"], limit=max_datapoints
-        )
-        vectors = np.array(result["embeddings"])
-        documents = result["documents"]
-        categories = [metadata["category"] for metadata in result["metadatas"]]
-        colors = [COLORS[CATEGORIES.index(c)] for c in categories]
-        tsne = TSNE(n_components=3, random_state=42, n_jobs=-1)
-        reduced_vectors = tsne.fit_transform(vectors)
-        return documents, reduced_vectors, colors
+        try:
+            result = collection.get(
+                include=["embeddings", "documents", "metadatas"], limit=max_datapoints
+            )
+            embeddings = result.get("embeddings") or []
+            if not embeddings:
+                return [], np.zeros((0, 3)), []
+            vectors = np.array(embeddings)
+            documents = result.get("documents") or []
+            metadatas = result.get("metadatas") or []
+            categories = [metadata.get("category", CATEGORIES[0]) for metadata in metadatas]
+            colors = [COLORS[CATEGORIES.index(c)] if c in CATEGORIES else COLORS[0] for c in categories]
+            if len(vectors) < 2:
+                return documents, np.zeros((len(vectors), 3)), colors
+            tsne = TSNE(n_components=3, random_state=42, n_jobs=-1)
+            reduced_vectors = tsne.fit_transform(vectors)
+            return documents, reduced_vectors, colors
+        except Exception:
+            return [], np.zeros((0, 3)), []
 
 
 if __name__ == "__main__":

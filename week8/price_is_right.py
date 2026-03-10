@@ -7,6 +7,7 @@ from deal_agent_framework import DealAgentFramework
 from log_utils import reformat
 import plotly.graph_objects as go
 from dotenv import load_dotenv
+import os
 
 load_dotenv(override=True)
 
@@ -92,19 +93,25 @@ class App:
                 return fig
 
             def get_plot():
-                documents, vectors, colors = DealAgentFramework.get_plot_data(max_datapoints=800)
-                # Create the 3D scatter plot
-                fig = go.Figure(
-                    data=[
-                        go.Scatter3d(
-                            x=vectors[:, 0],
-                            y=vectors[:, 1],
-                            z=vectors[:, 2],
-                            mode="markers",
-                            marker=dict(size=2, color=colors, opacity=0.7),
-                        )
-                    ]
-                )
+                try:
+                    documents, vectors, colors = DealAgentFramework.get_plot_data(
+                        max_datapoints=800
+                    )
+                    fig = go.Figure(
+                        data=[
+                            go.Scatter3d(
+                                x=vectors[:, 0] if len(vectors) else [],
+                                y=vectors[:, 1] if len(vectors) else [],
+                                z=vectors[:, 2] if len(vectors) else [],
+                                mode="markers",
+                                marker=dict(size=2, color=colors, opacity=0.7),
+                            )
+                        ]
+                    )
+                except Exception as e:
+                    logging.info(f"Plot generation failed (continuing): {e}")
+                    fig = go.Figure()
+                    fig.update_layout(title="Vector plot unavailable", height=400)
 
                 fig.update_layout(
                     scene=dict(
@@ -188,8 +195,8 @@ class App:
             )
 
             opportunities_dataframe.select(do_select)
-
-        ui.launch(share=False, inbrowser=True)
+            share = os.getenv("GRADIO_SHARE", "0") == "1"
+            ui.launch(share=share, inbrowser=True)
 
 
 if __name__ == "__main__":

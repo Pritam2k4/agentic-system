@@ -176,6 +176,11 @@ products_vectorstore/
 .gradio
 /.gradio
 
+# Week 8 runtime artifacts
+week8/memory.json
+week8/litellm_calls.jsonl
+litellm_calls.jsonl
+
 # ignore diagnostics reports
 **/report.txt
 

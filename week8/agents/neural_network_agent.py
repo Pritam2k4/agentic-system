@@ -14,8 +14,13 @@ class NeuralNetworkAgent(Agent):
         self.log("Neural Network Agent is initializing")
         self.neural_network = DeepNeuralNetworkInference()
         self.neural_network.setup()
-        self.neural_network.load("deep_neural_network.pth")
-        self.log("Neural Network Agent is ready and weights are loaded")
+        self.enabled = True
+        try:
+            self.neural_network.load("deep_neural_network.pth")
+            self.log("Neural Network Agent is ready and weights are loaded")
+        except Exception as e:
+            self.enabled = False
+            self.log(f"Neural Network Agent disabled (could not load weights): {e}")
 
     def price(self, description: str) -> float:
         """
@@ -24,6 +29,13 @@ class NeuralNetworkAgent(Agent):
         :return: the price as a float
         """
         self.log("Neural Network Agent is starting a prediction")
-        result = self.neural_network.inference(description)
+        if not getattr(self, "enabled", False):
+            self.log("Neural Network Agent returning $0.00 (disabled)")
+            return 0.0
+        try:
+            result = self.neural_network.inference(description)
+        except Exception as e:
+            self.log(f"Neural Network Agent failed - returning $0.00: {e}")
+            return 0.0
         self.log(f"Neural Network Agent completed - predicting ${result:.2f}")
         return result

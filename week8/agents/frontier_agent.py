@@ -1,15 +1,15 @@
 import re
 from typing import List, Dict
-from openai import OpenAI
 from sentence_transformers import SentenceTransformer
 from agents.agent import Agent
+from agents.llm_utils import logged_completion
 
 
 class FrontierAgent(Agent):
     name = "Frontier Agent"
     color = Agent.BLUE
 
-    MODEL = "gpt-4o-mini"
+    MODEL = "gemini/gemini-1.5-flash"
 
     def __init__(self, collection):
         """
@@ -17,9 +17,8 @@ class FrontierAgent(Agent):
         And setting up the vector encoding model
         """
         self.log("Initializing Frontier Agent")
-        self.client = OpenAI()
-        self.MODEL = "gpt-5.1"
-        self.log("Frontier Agent is setting up with OpenAI")
+        self.model_name = self.MODEL
+        self.log(f"Frontier Agent is set to use {self.model_name} via LiteLLM")
         self.collection = collection
         self.model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
         self.log("Frontier Agent is ready")
@@ -58,12 +57,19 @@ class FrontierAgent(Agent):
         self.log(
             "Frontier Agent is performing a RAG search of the Chroma datastore to find 5 similar products"
         )
-        vector = self.model.encode([description])
-        results = self.collection.query(query_embeddings=vector.astype(float).tolist(), n_results=5)
-        documents = results["documents"][0][:]
-        prices = [m["price"] for m in results["metadatas"][0][:]]
-        self.log("Frontier Agent has found similar products")
-        return documents, prices
+        try:
+            vector = self.model.encode([description])
+            results = self.collection.query(
+                query_embeddings=vector.astype(float).tolist(), n_results=5
+            )
+            documents = (results.get("documents") or [[]])[0][:]
+            metadatas = (results.get("metadatas") or [[]])[0][:]
+            prices = [m.get("price", 0.0) for m in metadatas]
+            self.log("Frontier Agent has found similar products")
+            return documents, prices
+        except Exception as e:
+            self.log(f"Frontier Agent could not query vector DB; continuing with no context: {e}")
+            return [], []
 
     def get_price(self, s) -> float:
         """
@@ -82,15 +88,17 @@ class FrontierAgent(Agent):
         """
         documents, prices = self.find_similars(description)
         self.log(
-            f"Frontier Agent is about to call {self.MODEL} with context including 5 similar products"
+            f"Frontier Agent is about to call {self.model_name} with context including 5 similar products"
         )
-        response = self.client.chat.completions.create(
-            model=self.MODEL,
-            messages=self.messages_for(description, documents, prices),
-            seed=42,
-            reasoning_effort="none",
-        )
-        reply = response.choices[0].message.content
-        result = self.get_price(reply)
+        try:
+            response = logged_completion(
+                model=self.model_name,
+                messages=self.messages_for(description, documents, prices),
+            )
+            reply = response.choices[0].message.content
+            result = self.get_price(reply)
+        except Exception as e:
+            self.log(f"Frontier Agent failed - returning $0.00: {e}")
+            return 0.0
         self.log(f"Frontier Agent completed - predicting ${result:.2f}")
         return result

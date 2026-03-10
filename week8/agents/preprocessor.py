@@ -1,6 +1,6 @@
-from litellm import completion
 from dotenv import load_dotenv
 import os
+from agents.llm_utils import logged_completion
 
 load_dotenv(override=True)
 
@@ -36,13 +36,18 @@ class Preprocessor:
 
     def preprocess(self, text: str) -> str:
         messages = self.messages_for(text)
-        response = completion(
-            messages=messages,
-            model=self.model_name,
-            reasoning_effort=self.reasoning_effort,
-            api_base=self.base_url,
-        )
-        self.total_input_tokens += response.usage.prompt_tokens
-        self.total_output_tokens += response.usage.completion_tokens
-        self.total_cost += response._hidden_params["response_cost"]
-        return response.choices[0].message.content
+        try:
+            response = logged_completion(
+                messages=messages,
+                model=self.model_name,
+                reasoning_effort=self.reasoning_effort,
+                api_base=self.base_url,
+            )
+            if getattr(response, "usage", None) is not None:
+                self.total_input_tokens += response.usage.prompt_tokens
+                self.total_output_tokens += response.usage.completion_tokens
+            if getattr(response, "_hidden_params", None) is not None:
+                self.total_cost += response._hidden_params.get("response_cost", 0)
+            return response.choices[0].message.content
+        except Exception:
+            return text
